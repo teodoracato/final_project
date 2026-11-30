@@ -1,10 +1,14 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+NAME_MAX_LENGTH = 255
 
 
 class ProjectCreate(BaseModel):
-    name: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=NAME_MAX_LENGTH)
 
 
 class ProjectRead(BaseModel):

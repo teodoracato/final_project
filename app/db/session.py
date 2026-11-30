@@ -1,12 +1,28 @@
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from collections.abc import AsyncIterator
+from functools import lru_cache
 
-from app.core.config import settings
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
-engine = create_async_engine(settings.database_url, echo=True)
-
-AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+from app.core.config import get_settings
 
 
-async def get_session():
-    async with AsyncSessionLocal() as session:
+@lru_cache
+def get_engine() -> AsyncEngine:
+    """Create the engine on first use, not at import time."""
+    settings = get_settings()
+    return create_async_engine(settings.database_url, echo=settings.sql_echo)
+
+
+@lru_cache
+def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(get_engine(), expire_on_commit=False)
+
+
+async def get_session() -> AsyncIterator[AsyncSession]:
+    async with get_sessionmaker()() as session:
         yield session

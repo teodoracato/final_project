@@ -30,10 +30,26 @@ jobs:
   test:
     runs-on: ubuntu-latest
     needs: [lint, format]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
     env:
       POSTGRES_USER: test
       POSTGRES_PASSWORD: test
       POSTGRES_DB: test
+      POSTGRES_HOST: localhost
+      TEST_DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,4 +57,10 @@ jobs:
           python-version: "3.14"
       - run: pip install poetry
       - run: poetry install --no-interaction
+      - name: Check migrations (upgrade, downgrade, upgrade, no drift)
+        run: |
+          poetry run alembic upgrade head
+          poetry run alembic downgrade base
+          poetry run alembic upgrade head
+          poetry run alembic check
       - run: poetry run pytest -v
