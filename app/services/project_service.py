@@ -1,27 +1,46 @@
-from sqlalchemy import select
+import logging
+
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ProjectNameTakenError, ProjectNotFoundError
 from app.models.project import Project
+from app.repositories import project_repository
 from app.schemas.project import ProjectCreate
 
+logger = logging.getLogger(__name__)
 
-async def list_projects(session: AsyncSession) -> list[Project]:
-    result = await session.execute(select(Project).order_by(Project.id))
-    return list(result.scalars().all())
+
+async def list_projects(session: AsyncSession, limit: int, offset: int) -> list[Project]:
+    projects = await project_repository.list_projects(session, limit=limit, offset=offset)
+    logger.debug("Listed %d project(s) limit=%d offset=%d", len(projects), limit, offset)
+    return projects
 
 
 async def create_project(session: AsyncSession, data: ProjectCreate) -> Project:
-    project = Project(**data.model_dump())
-    session.add(project)
-    await session.commit()
+    if await project_repository.get_project_by_name(session, data.name) is not None:
+        logger.warning("Rejected duplicate project name %r", data.name)
+        raise ProjectNameTakenError(data.name)
+
+    try:
+        project = await project_repository.add_project(session, data.name)
+        await session.commit()
+    except IntegrityError as exc:
+        # Another request inserted the same name between our check and our insert.
+        await session.rollback()
+        logger.warning("Rejected duplicate project name %r (race on insert)", data.name)
+        raise ProjectNameTakenError(data.name) from exc
+
     await session.refresh(project)
+    logger.info("Created project id=%d name=%r", project.id, project.name)
     return project
 
 
-async def delete_project(session: AsyncSession, project_id: int) -> bool:
-    project = await session.get(Project, project_id)
-    if project is None:
-        return False
-    await session.delete(project)
+async def delete_project(session: AsyncSession, project_id: int) -> None:
+    deleted = await project_repository.delete_project(session, project_id)
+    if not deleted:
+        logger.info("Delete skipped, project id=%d does not exist", project_id)
+        raise ProjectNotFoundError(project_id)
+
     await session.commit()
-    return True
+    logger.info("Deleted project id=%d", project_id)
