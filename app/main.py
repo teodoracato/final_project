@@ -34,12 +34,18 @@ async def log_requests(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     start = time.perf_counter()
-    response = await call_next(request)
-    duration_ms = (time.perf_counter() - start) * 1000
-    access_logger.info(
-        "%s %s -> %d (%.1f ms)", request.method, request.url.path, response.status_code, duration_ms
-    )
-    return response
+    # If the handler raises, call_next re-raises it. Log the access line in
+    # "finally" anyway, so a crashed request still shows up as a 500.
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        duration_ms = (time.perf_counter() - start) * 1000
+        access_logger.info(
+            "%s %s -> %d (%.1f ms)", request.method, request.url.path, status_code, duration_ms
+        )
 
 
 @app.exception_handler(ProjectNotFoundError)
@@ -50,6 +56,16 @@ async def project_not_found_handler(_: Request, exc: ProjectNotFoundError) -> JS
 @app.exception_handler(ProjectNameTakenError)
 async def project_name_taken_handler(_: Request, exc: ProjectNameTakenError) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(exc)})
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    # The full traceback goes to the log only. The client gets a generic body.
+    logger.error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error"},
+    )
 
 
 @app.get("/")

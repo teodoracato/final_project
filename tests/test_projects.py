@@ -1,7 +1,10 @@
 import logging
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
+
+from app.main import app
+from app.services import project_service
 
 
 async def test_health_check(client: AsyncClient):
@@ -148,3 +151,28 @@ async def test_each_request_is_access_logged(client: AsyncClient, caplog: pytest
     await client.get("/projects/")
 
     assert any("GET /projects/ -> 200" in r.getMessage() for r in caplog.records)
+
+
+async def test_unhandled_error_returns_generic_500_and_is_logged(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    # The `client` fixture installs the test database override. This test builds
+    # its own client that returns server errors instead of re-raising them.
+    async def explode(*_args, **_kwargs):
+        raise RuntimeError("secret internal detail")
+
+    monkeypatch.setattr(project_service, "list_projects", explode)
+    caplog.set_level(logging.INFO, logger="app")
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        response = await ac.get("/projects/")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error"}
+    assert "secret internal detail" not in response.text
+
+    errors = [r for r in caplog.records if r.getMessage().startswith("Unhandled error")]
+    assert errors and errors[0].exc_info is not None
+    # The crashed request still gets its access line, with status 500.
+    assert any("GET /projects/ -> 500" in r.getMessage() for r in caplog.records)

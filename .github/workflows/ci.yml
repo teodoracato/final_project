@@ -63,4 +63,4 @@ jobs:
           poetry run alembic downgrade base
           poetry run alembic upgrade head
           poetry run alembic check
-      - run: poetry run pytest -v
+      - run: poetry run pytest -v --cov=app --cov-fail-under=80
