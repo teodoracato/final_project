@@ -87,12 +87,18 @@ def parse_vcf(text: str) -> tuple[str, list[dict]]:
         except ValueError as exc:
             raise VcfParseError(f"Line {line_number}: invalid position '{pos}'") from exc
 
+        alts = alt.split(",")
         info_values = _parse_info(info)
         af_values = info_values["AF"].split(",") if "AF" in info_values else []
 
-        # one row per ALT allele (multi-allelic sites like "A,T" are split)
-        for index, single_alt in enumerate(alt.split(",")):
-            af = _to_float(af_values[index], line_number) if index < len(af_values) else None
+        if af_values and len(af_values) != len(alts):
+            raise VcfParseError(
+                f"Line {line_number}: AF has {len(af_values)} value(s) "
+                f"for {len(alts)} ALT allele(s)"
+            )
+
+        for index, single_alt in enumerate(alts):
+            af = _to_float(af_values[index], line_number) if af_values else None
             variants.append(
                 {
                     "chrom": chrom,

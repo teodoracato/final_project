@@ -29,3 +29,7 @@ async def delete_project(session: AsyncSession, project_id: int) -> bool:
     stmt = delete(Project).where(Project.id == project_id).returning(Project.id)
     result = await session.execute(stmt)
     return result.scalar_one_or_none() is not None
+
+
+async def project_exists(session: AsyncSession, project_id: int) -> bool:
+    return await session.get(Project, project_id) is not None

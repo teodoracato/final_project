@@ -12,3 +12,13 @@ class ProjectNameTakenError(DomainError):
     def __init__(self, name: str) -> None:
         self.name = name
         super().__init__(f"A project named {name!r} already exists")
+
+
+class VcfFileNotFoundError(DomainError):
+    def __init__(self, vcf_id: int) -> None:
+        self.vcf_id = vcf_id
+        super().__init__(f"VCF file {vcf_id} not found")
+
+
+class InvalidFileError(DomainError):
+    """Raised when an uploaded file has a wrong extension or invalid content."""

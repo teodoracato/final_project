@@ -6,9 +6,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from app.api import projects
+from app.api import projects, vcf_files
 from app.core.config import get_settings
-from app.core.exceptions import ProjectNameTakenError, ProjectNotFoundError
+from app.core.exceptions import (
+    InvalidFileError,
+    ProjectNameTakenError,
+    ProjectNotFoundError,
+    VcfFileNotFoundError,
+)
 from app.core.logging_config import setup_logging
 from app.db.session import get_engine
 
@@ -27,6 +32,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(projects.router)
+app.include_router(vcf_files.router)
 
 
 @app.middleware("http")
@@ -56,6 +62,18 @@ async def project_not_found_handler(_: Request, exc: ProjectNotFoundError) -> JS
 @app.exception_handler(ProjectNameTakenError)
 async def project_name_taken_handler(_: Request, exc: ProjectNameTakenError) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(exc)})
+
+
+@app.exception_handler(VcfFileNotFoundError)
+async def vcf_file_not_found_handler(_: Request, exc: VcfFileNotFoundError) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)})
+
+
+@app.exception_handler(InvalidFileError)
+async def invalid_file_handler(_: Request, exc: InvalidFileError) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": str(exc)}
+    )
 
 
 @app.exception_handler(Exception)
