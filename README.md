@@ -6,7 +6,7 @@ A web API for managing bioinformatics projects, VCF files, genetic variants
 and their annotations. Built as the final project of the EPAM Scientific
 Informatics course.
 
-> **Current stage (Task 1):** project setup, CI pipeline and project endpoints.
+> **Current stage (Task 2):** VCF file upload with variant parsing, and ClinVar annotation file upload.
 
 ## Tech stack
 
@@ -26,9 +26,11 @@ app/
 ├── core/          # settings, logging setup, domain exceptions
 ├── db/            # database engine, session and base model
 ├── models/        # SQLAlchemy models (database tables)
+├── parsers/       # VCF and ClinVar parsers (no database or file access)
 ├── repositories/  # database queries
 ├── schemas/       # Pydantic schemas (request/response validation)
 ├── services/      # business logic
+├── storage/       # where uploaded files are kept (local disk)
 └── main.py        # FastAPI application entry point
 migrations/        # Alembic migrations
 tests/             # API, service and logging tests
@@ -64,6 +66,7 @@ cp .env.example .env
 | `POSTGRES_DB`       | yes      | database name                                 |
 | `LOG_LEVEL`         | no       | log level, default `INFO`                     |
 | `SQL_ECHO`          | no       | log every SQL statement, default `false`      |
+| `UPLOAD_DIR`        | no       | folder for uploaded annotation files, default `uploads` |
 
 ### 3. Run with Docker (recommended)
 
@@ -95,14 +98,57 @@ poetry run uvicorn app.main:app --reload
 
 ## API endpoints
 
-| Method   | Endpoint                   | Description                                             |
-|----------|----------------------------|---------------------------------------------------------|
-| `GET`    | `/`                        | Health check                                            |
-| `POST`   | `/projects/`               | Create a project (`201`; `409` if the name is taken)    |
-| `GET`    | `/projects/`               | List projects, with `limit` (1–100, default 20) and `offset` |
-| `DELETE` | `/projects/{project_id}/`  | Delete a project (`204`; `404` if it does not exist)    |
+| Method   | Endpoint                                              | Description                                                   |
+|----------|-------------------------------------------------------|---------------------------------------------------------------|
+| `GET`    | `/`                                                   | Health check                                                  |
+| `POST`   | `/projects/`                                          | Create a project (`201`; `409` if the name is taken)          |
+| `GET`    | `/projects/`                                          | List projects, with `limit` (1–100, default 20) and `offset`  |
+| `DELETE` | `/projects/{project_id}/`                             | Delete a project with all its files (`204`; `404`)            |
+| `POST`   | `/projects/{project_id}/vcf/`                         | Upload a VCF file (`201`; `404`; `422` if the file is invalid) |
+| `GET`    | `/projects/{project_id}/vcf/`                         | List the VCF files of a project (`200`; `404`)                |
+| `GET`    | `/projects/{project_id}/vcf/{vcf_id}`                 | VCF file metadata and its variants, with `limit` (1–1000, default 100) and `offset` (`200`; `404`) |
+| `DELETE` | `/projects/{project_id}/vcf/{vcf_id}`                 | Delete a VCF file and its variants (`204`; `404`)             |
+| `POST`   | `/projects/{project_id}/annotation/`                  | Upload a ClinVar annotation file (`201`; `404`; `422`)        |
+| `GET`    | `/projects/{project_id}/annotation/`                  | List the annotation files of a project (`200`; `404`)         |
+| `DELETE` | `/projects/{project_id}/annotation/{annotation_id}`   | Delete an annotation file (`204`; `404`)                      |
 
-Project names must be 1–255 characters after surrounding whitespace is removed.
+## File uploads
+
+### VCF files
+
+- Accepted extensions: `.vcf` and `.vcf.gz` (gzip and bgzip).
+- The file needs a `##fileformat=VCF...` line and a `#CHROM` header with the eight
+  standard columns. An invalid file is rejected with `422` and the line number of the problem.
+- Every variant is stored in the `variants` table. A multi-allelic line (for example
+  `ALT=T,A`) becomes one row per ALT allele, each with its own allele frequency.
+- `AF` is read from the INFO column. It must have one value per ALT allele, otherwise the
+  file is rejected. If a line has no `AF`, the variant is stored with an empty `af`.
+- Lines whose ALT is `.` (reference only) and repeated variants are kept.
+- The raw VCF file is not stored: its content lives in the database.
+
+### ClinVar annotation files
+
+- Accepted extensions: `.txt` and `.tsv`, optionally `.gz`.
+- Two formats are recognised from the header line:
+  - **full** NCBI `variant_summary` format: `AlleleID` (or `#AlleleID`) first, at least 32 columns;
+  - **simplified** 12-column format: `AlleleID, Type, Name, GeneSymbol, ClinicalSignificance,
+    ReviewStatus, Assembly, Chromosome, Start, Stop, ReferenceAlleleVCF, AlternateAlleleVCF`.
+- A row is a **valid entry** when it has every column, a numeric `AlleleID`, a chromosome and
+  positive `Start` ≤ `Stop`. Rows without coordinates are counted as invalid. Both counts are
+  returned (`entry_count`, `invalid_count`).
+- The file itself is saved on the local disk under a name generated by the server
+  (never the uploaded file name), and its metadata in the database. In Docker the files
+  live in the `uploads_data` volume.
+- Deleting an annotation file, or its whole project, also removes the stored file.
+
+### Example
+
+```bash
+curl -X POST http://localhost:8000/projects/ -H "Content-Type: application/json" -d '{"name": "Demo"}'
+curl -X POST http://localhost:8000/projects/1/vcf/ -F "file=@calls.vcf.gz"
+curl "http://localhost:8000/projects/1/vcf/1?limit=10"
+curl -X POST http://localhost:8000/projects/1/annotation/ -F "file=@clinvar_simplified.tsv"
+```
 
 ## Development
 
