@@ -1,27 +1,15 @@
-import gzip
+from app.parsers.common import ParseError
 
 ALLOWED_EXTENSIONS = (".vcf", ".vcf.gz")
 REQUIRED_COLUMNS = ["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO"]
 
 
-class VcfParseError(Exception):
+class VcfParseError(ParseError):
     """Raised when an uploaded file is not a valid VCF file."""
 
 
 def has_valid_extension(filename: str) -> bool:
     return filename.lower().endswith(ALLOWED_EXTENSIONS)
-
-
-def decode_content(filename: str, content: bytes) -> str:
-    if filename.lower().endswith(".gz"):
-        try:
-            content = gzip.decompress(content)
-        except OSError as exc:
-            raise VcfParseError("File is not a valid gzip archive") from exc
-    try:
-        return content.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise VcfParseError("File is not a valid text file") from exc
 
 
 def _empty_to_none(value: str) -> str | None:

@@ -22,3 +22,9 @@ class VcfFileNotFoundError(DomainError):
 
 class InvalidFileError(DomainError):
     """Raised when an uploaded file has a wrong extension or invalid content."""
+
+
+class AnnotationFileNotFoundError(DomainError):
+    def __init__(self, annotation_id: int) -> None:
+        self.annotation_id = annotation_id
+        super().__init__(f"Annotation file {annotation_id} not found")

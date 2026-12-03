@@ -4,7 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import InvalidFileError, ProjectNotFoundError, VcfFileNotFoundError
 from app.models.vcf import Variant, VcfFile
-from app.parsers.vcf_parser import VcfParseError, decode_content, has_valid_extension, parse_vcf
+from app.parsers.common import ParseError, decode_content
+from app.parsers.vcf_parser import has_valid_extension, parse_vcf
 from app.repositories import project_repository, vcf_repository
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ async def upload_vcf(
     try:
         text = decode_content(filename, content)
         file_format, variants = parse_vcf(text)
-    except VcfParseError as exc:
+    except ParseError as exc:
         logger.warning("Rejected VCF upload for project id=%d: %s", project_id, exc)
         raise InvalidFileError(str(exc)) from exc
 

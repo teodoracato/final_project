@@ -5,8 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ProjectNameTakenError, ProjectNotFoundError
 from app.models.project import Project
-from app.repositories import project_repository
+from app.repositories import annotation_repository, project_repository
 from app.schemas.project import ProjectCreate
+from app.services.annotation_service import delete_stored_files
+from app.storage.file_storage import FileStorage
 
 logger = logging.getLogger(__name__)
 
@@ -36,11 +38,13 @@ async def create_project(session: AsyncSession, data: ProjectCreate) -> Project:
     return project
 
 
-async def delete_project(session: AsyncSession, project_id: int) -> None:
+async def delete_project(session: AsyncSession, storage: FileStorage, project_id: int) -> None:
+    storage_keys = await annotation_repository.list_storage_keys(session, project_id)
     deleted = await project_repository.delete_project(session, project_id)
     if not deleted:
         logger.info("Delete skipped, project id=%d does not exist", project_id)
         raise ProjectNotFoundError(project_id)
 
     await session.commit()
+    delete_stored_files(storage, storage_keys)
     logger.info("Deleted project id=%d", project_id)

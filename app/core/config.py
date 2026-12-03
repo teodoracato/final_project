@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
     sql_echo: bool = False
+    upload_dir: str = "uploads"
 
     @property
     def database_url(self) -> str:

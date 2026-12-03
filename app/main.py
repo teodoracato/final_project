@@ -6,9 +6,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from app.api import projects, vcf_files
+from app.api import annotation_files, projects, vcf_files
 from app.core.config import get_settings
 from app.core.exceptions import (
+    AnnotationFileNotFoundError,
     InvalidFileError,
     ProjectNameTakenError,
     ProjectNotFoundError,
@@ -33,6 +34,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
 app = FastAPI(lifespan=lifespan)
 app.include_router(projects.router)
 app.include_router(vcf_files.router)
+app.include_router(annotation_files.router)
 
 
 @app.middleware("http")
@@ -66,6 +68,13 @@ async def project_name_taken_handler(_: Request, exc: ProjectNameTakenError) -> 
 
 @app.exception_handler(VcfFileNotFoundError)
 async def vcf_file_not_found_handler(_: Request, exc: VcfFileNotFoundError) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)})
+
+
+@app.exception_handler(AnnotationFileNotFoundError)
+async def annotation_file_not_found_handler(
+    _: Request, exc: AnnotationFileNotFoundError
+) -> JSONResponse:
     return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)})
 
 
