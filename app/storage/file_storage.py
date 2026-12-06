@@ -10,6 +10,8 @@ class FileStorage(Protocol):
 
     def save(self, key: str, content: bytes) -> None: ...
 
+    def read(self, key: str) -> bytes: ...
+
     def delete(self, key: str) -> None: ...
 
 
@@ -23,6 +25,9 @@ class LocalFileStorage:
         path = self.base_dir / key
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
+
+    def read(self, key: str) -> bytes:
+        return (self.base_dir / key).read_bytes()
 
     def delete(self, key: str) -> None:
         (self.base_dir / key).unlink(missing_ok=True)

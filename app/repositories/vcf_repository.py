@@ -38,6 +38,11 @@ async def get_vcf_file(session: AsyncSession, project_id: int, vcf_id: int) -> V
     return result.scalar_one_or_none()
 
 
+async def get_vcf_file_by_id(session: AsyncSession, vcf_id: int) -> VcfFile | None:
+    """Look a VCF file up by id alone: the /analysis/{vcf_id} paths do not name the project."""
+    return await session.get(VcfFile, vcf_id)
+
+
 async def list_variants(
     session: AsyncSession, vcf_file_id: int, limit: int, offset: int
 ) -> list[Variant]:

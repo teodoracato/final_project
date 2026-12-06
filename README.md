@@ -6,7 +6,8 @@ A web API for managing bioinformatics projects, VCF files, genetic variants
 and their annotations. Built as the final project of the EPAM Scientific
 Informatics course.
 
-> **Current stage (Task 2):** VCF file upload with variant parsing, and ClinVar annotation file upload.
+> **Current stage (Task 3):** VCF and ClinVar file upload, variant annotation, filtering,
+> scientific summary and high-risk report.
 
 ## Tech stack
 
@@ -110,7 +111,11 @@ poetry run uvicorn app.main:app --reload
 | `DELETE` | `/projects/{project_id}/vcf/{vcf_id}`                 | Delete a VCF file and its variants (`204`; `404`)             |
 | `POST`   | `/projects/{project_id}/annotation/`                  | Upload a ClinVar annotation file (`201`; `404`; `422`)        |
 | `GET`    | `/projects/{project_id}/annotation/`                  | List the annotation files of a project (`200`; `404`)         |
-| `DELETE` | `/projects/{project_id}/annotation/{annotation_id}`   | Delete an annotation file (`204`; `404`)                      |
+| `DELETE` | `/projects/{project_id}/annotation/{annotation_id}`   | Delete an annotation file and its annotations (`204`; `404`)  |
+| `POST`   | `/analysis/{vcf_id}/annotate?assembly=GRCh38`         | Annotate the variants with the project's ClinVar files (`200` with counts; `404`; `422`) |
+| `GET`    | `/analysis/{vcf_id}/variants`                         | Filter variants: `min_quality`, `max_quality`, `min_af`, `max_af`, `chrom`, `gene`, `significance`, `limit` (default 50), `offset` (`200`; `404`; `422`) |
+| `GET`    | `/analysis/{vcf_id}/summary`                          | QUAL statistics, AF distribution, top 10 genes, counts per significance (`200`; `404`) |
+| `GET`    | `/analysis/{vcf_id}/high-risk-variants`               | Pathogenic / likely pathogenic variants with `min_qual` (default 100) and `min_af` (default 0.1), `limit`, `offset` (`200`; `404`; `422`) |         |
 
 ## File uploads
 
@@ -141,6 +146,26 @@ poetry run uvicorn app.main:app --reload
   live in the `uploads_data` volume.
 - Deleting an annotation file, or its whole project, also removes the stored file.
 
+## Variant analysis
+
+- **Annotate** applies every annotation file of the VCF file's project. A variant matches a
+  ClinVar row of the chosen `assembly` (`GRCh37` or `GRCh38`, default `GRCh38`) on chromosome
+  (`chr1` equals `1`, `chrM` equals `MT`), position, REF and ALT. The simplified format uses
+  `Start` as the position, the full format `PositionVCF`.
+- Each match is stored in the `annotations` table with the gene and the clinical significance.
+  Running annotate again replaces the earlier annotations (no duplicates). Deleting a VCF file
+  or an annotation file removes its annotations.
+- Significance is stored as the ClinVar VCF writes it (`Likely_pathogenic`); the filter also
+  accepts `Likely pathogenic` and rejects `na` or `-` with `422`.
+- Filters: bounds are inclusive; a variant without QUAL or AF never passes a bound on it;
+  a minimum above its maximum is `422`; `chrom` is exact (`chr1`, as in the file);
+  `gene` and `significance` must hold on the same annotation.
+- **High-risk**: `Pathogenic`, `Likely_pathogenic` or `Pathogenic/Likely_pathogenic`
+  with QUAL ≥ `min_qual` and AF ≥ `min_af`.
+- **Summary**: QUAL statistics over variants that have a QUAL; AF in ten buckets of width 0.1
+  (1.0 goes in the last) plus a count of variants without AF; top 10 genes and counts per
+  significance, counted by distinct variant.
+
 ### Example
 
 ```bash
@@ -148,6 +173,10 @@ curl -X POST http://localhost:8000/projects/ -H "Content-Type: application/json"
 curl -X POST http://localhost:8000/projects/1/vcf/ -F "file=@calls.vcf.gz"
 curl "http://localhost:8000/projects/1/vcf/1?limit=10"
 curl -X POST http://localhost:8000/projects/1/annotation/ -F "file=@clinvar_simplified.tsv"
+curl -X POST "http://localhost:8000/analysis/1/annotate?assembly=GRCh38"
+curl "http://localhost:8000/analysis/1/variants?significance=Pathogenic&min_quality=30"
+curl http://localhost:8000/analysis/1/summary
+curl http://localhost:8000/analysis/1/high-risk-variants
 ```
 
 ## Development
@@ -192,8 +221,8 @@ poetry run alembic upgrade head
 
 Logs go to stdout. Each request is logged with its method, path, status and
 duration (`app.access`). Creating, deleting and rejected requests are logged
-by the service layer (`app.services.project_service`). Set `LOG_LEVEL` to change
-the verbosity.
+by the service layer (`app.services.*`). Each annotation run logs its ids, counts and
+duration; logs never contain file names or filter values. Set `LOG_LEVEL` to change
 
 ### Linting and formatting
 

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -36,11 +37,21 @@ if (
 
 def _make_engine() -> AsyncEngine:
     if TEST_DATABASE_URL.startswith("sqlite"):
-        return create_async_engine(
+        engine = create_async_engine(
             TEST_DATABASE_URL,
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
+
+        # SQLite ignores foreign keys (and so ON DELETE CASCADE) unless each connection turns
+        # them on. PostgreSQL always enforces them; this makes the local tests behave the same.
+        @event.listens_for(engine.sync_engine, "connect")
+        def _enable_foreign_keys(dbapi_connection, _connection_record) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return engine
     return create_async_engine(TEST_DATABASE_URL)
 
 
