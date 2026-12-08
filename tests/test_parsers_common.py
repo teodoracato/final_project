@@ -32,6 +32,16 @@ def test_truncated_gzip_is_rejected():
         list(iter_text_lines("calls.vcf.gz", io.BytesIO(compressed)))
 
 
+def test_corrupt_gzip_data_is_rejected():
+    # The gzip header is intact, but the compressed body is damaged (zlib.error, not EOFError).
+    corrupt = bytearray(gzip.compress(b"chr1\t1\t.\tA\tG\t.\t.\t.\n" * 200))
+    for index in range(12, len(corrupt) - 8, 7):
+        corrupt[index] ^= 0xFF
+
+    with pytest.raises(ParseError, match="valid gzip archive"):
+        list(iter_text_lines("calls.vcf.gz", io.BytesIO(bytes(corrupt))))
+
+
 def test_non_utf8_content_is_rejected():
     with pytest.raises(ParseError, match="valid text file"):
         list(iter_text_lines("calls.vcf", io.BytesIO(b"\xff\xfe bad\n")))

@@ -70,6 +70,17 @@ async def test_upload_rejects_fake_gzip(client: AsyncClient):
     assert response.status_code == 422
 
 
+async def test_upload_rejects_corrupt_gzip_body(client: AsyncClient):
+    project_id = await create_project(client)
+    corrupt = bytearray(gzip.compress(VALID_VCF.encode() * 200))
+    for index in range(12, len(corrupt) - 8, 7):
+        corrupt[index] ^= 0xFF
+
+    response = await upload(client, project_id, "corrupt.vcf.gz", bytes(corrupt))
+
+    assert response.status_code == 422
+
+
 async def test_upload_rejects_af_count_mismatch(client: AsyncClient):
     project_id = await create_project(client)
 

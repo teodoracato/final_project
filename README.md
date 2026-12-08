@@ -68,6 +68,7 @@ cp .env.example .env
 | `SQL_ECHO`          | no       | log every SQL statement, default `false`      |
 | `UPLOAD_DIR`        | no       | folder for uploaded annotation files, default `uploads` |
 | `MAX_UPLOAD_BYTES`  | no       | largest accepted upload in bytes, default `536870912` (512 MiB); bigger files get `413` |
+| `VARIANT_BATCH_SIZE` | no      | variant rows per INSERT when a VCF file is stored, default `1000` |
 
 ### 3. Run with Docker (recommended)
 

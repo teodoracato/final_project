@@ -18,14 +18,13 @@ def make_variant(pos: int) -> dict:
     }
 
 
-async def test_add_variants_inserts_every_row_across_batches(session: AsyncSession, monkeypatch):
+async def test_add_variants_inserts_every_row_across_batches(session: AsyncSession):
     # A batch size of 2 makes 5 rows go out as three statements: 2, 2 and 1.
-    monkeypatch.setattr(vcf_repository, "VARIANT_BATCH_SIZE", 2)
     project = await project_repository.add_project(session, "batch project")
     vcf_file = await vcf_repository.add_vcf_file(session, project.id, "a.vcf", "VCFv4.2")
 
     inserted = await vcf_repository.add_variants(
-        session, vcf_file.id, (make_variant(pos) for pos in range(5))
+        session, vcf_file.id, (make_variant(pos) for pos in range(5)), batch_size=2
     )
     await session.commit()
 
@@ -38,6 +37,6 @@ async def test_add_variants_accepts_an_empty_iterable(session: AsyncSession):
     project = await project_repository.add_project(session, "empty project")
     vcf_file = await vcf_repository.add_vcf_file(session, project.id, "a.vcf", "VCFv4.2")
 
-    inserted = await vcf_repository.add_variants(session, vcf_file.id, iter([]))
+    inserted = await vcf_repository.add_variants(session, vcf_file.id, iter([]), batch_size=2)
 
     assert inserted == 0

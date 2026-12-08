@@ -4,6 +4,7 @@ from typing import BinaryIO
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.exceptions import InvalidFileError, ProjectNotFoundError, VcfFileNotFoundError
 from app.models.vcf import Variant, VcfFile
 from app.parsers.common import ParseError, iter_text_lines
@@ -44,7 +45,9 @@ async def upload_vcf(
         vcf_file = await vcf_repository.add_vcf_file(
             session, project_id, filename[:255], file_format
         )
-        variant_count = await vcf_repository.add_variants(session, vcf_file.id, variants)
+        variant_count = await vcf_repository.add_variants(
+            session, vcf_file.id, variants, batch_size=get_settings().variant_batch_size
+        )
         vcf_file.variant_count = variant_count
     except ParseError as exc:
         # Drop the file row and any variants already inserted for it.

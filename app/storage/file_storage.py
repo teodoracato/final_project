@@ -1,9 +1,12 @@
+import logging
 import shutil
 from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO, Protocol
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class FileStorage(Protocol):
@@ -12,6 +15,15 @@ class FileStorage(Protocol):
     def save(self, key: str, source: BinaryIO) -> None: ...
 
     def delete(self, key: str) -> None: ...
+
+
+def delete_stored_files(storage: FileStorage, keys: list[str]) -> None:
+    """Remove files from storage. A failure is logged, it does not undo the database change."""
+    for key in keys:
+        try:
+            storage.delete(key)
+        except OSError:
+            logger.error("Could not delete stored file key=%s", key, exc_info=True)
 
 
 class LocalFileStorage:

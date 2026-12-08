@@ -5,9 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.vcf import Variant, VcfFile
 
-# Variant rows per INSERT statement. Keeps each statement small however large the file is.
-VARIANT_BATCH_SIZE = 1000
-
 
 async def add_vcf_file(
     session: AsyncSession,
@@ -30,8 +27,10 @@ async def add_vcf_file(
     return vcf_file
 
 
-async def add_variants(session: AsyncSession, vcf_file_id: int, variants: Iterable[dict]) -> int:
-    """Insert variant rows in batches of VARIANT_BATCH_SIZE. Returns the number inserted.
+async def add_variants(
+    session: AsyncSession, vcf_file_id: int, variants: Iterable[dict], batch_size: int
+) -> int:
+    """Insert variant rows in batches of batch_size. Returns the number inserted.
 
     Accepts any iterable, so the rows can be produced lazily while the file is parsed.
     """
@@ -39,7 +38,7 @@ async def add_variants(session: AsyncSession, vcf_file_id: int, variants: Iterab
     batch: list[dict] = []
     for variant in variants:
         batch.append({**variant, "vcf_file_id": vcf_file_id})
-        if len(batch) >= VARIANT_BATCH_SIZE:
+        if len(batch) >= batch_size:
             await session.execute(insert(Variant), batch)
             total += len(batch)
             batch = []

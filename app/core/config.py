@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,8 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     # Largest accepted upload in bytes (default 512 MiB). Bigger uploads get a 413.
     max_upload_bytes: int = 512 * 1024 * 1024
+    # Variant rows per INSERT statement when a VCF file is stored.
+    variant_batch_size: int = Field(default=1000, ge=1)
 
     @property
     def database_url(self) -> str:

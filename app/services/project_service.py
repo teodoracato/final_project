@@ -7,8 +7,7 @@ from app.core.exceptions import ProjectNameTakenError, ProjectNotFoundError
 from app.models.project import Project
 from app.repositories import annotation_repository, project_repository
 from app.schemas.project import ProjectCreate
-from app.services.annotation_service import delete_stored_files
-from app.storage.file_storage import FileStorage
+from app.storage.file_storage import FileStorage, delete_stored_files
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ from app.models.annotation import AnnotationFile
 from app.parsers.clinvar_parser import has_valid_extension, parse_clinvar
 from app.parsers.common import ParseError, iter_text_lines
 from app.repositories import annotation_repository, project_repository
-from app.storage.file_storage import FileStorage
+from app.storage.file_storage import FileStorage, delete_stored_files
 
 logger = logging.getLogger(__name__)
 
@@ -18,15 +18,6 @@ logger = logging.getLogger(__name__)
 async def _require_project(session: AsyncSession, project_id: int) -> None:
     if not await project_repository.project_exists(session, project_id):
         raise ProjectNotFoundError(project_id)
-
-
-def delete_stored_files(storage: FileStorage, keys: list[str]) -> None:
-    """Remove files from storage. A failure is logged, it does not undo the database change."""
-    for key in keys:
-        try:
-            storage.delete(key)
-        except OSError:
-            logger.error("Could not delete stored file key=%s", key, exc_info=True)
 
 
 async def upload_annotation(

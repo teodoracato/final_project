@@ -1,4 +1,5 @@
 import gzip
+import zlib
 from collections.abc import Iterator
 from typing import BinaryIO
 
@@ -21,5 +22,6 @@ def iter_text_lines(filename: str, source: BinaryIO) -> Iterator[str]:
             yield raw_line.decode("utf-8").rstrip("\r\n")
     except UnicodeDecodeError as exc:
         raise ParseError("File is not a valid text file") from exc
-    except (gzip.BadGzipFile, EOFError) as exc:
+    except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
+        # zlib.error: the header is fine but the compressed data inside is corrupt.
         raise ParseError("File is not a valid gzip archive") from exc
