@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     sql_echo: bool = False
     upload_dir: str = "uploads"
+    # Largest accepted upload in bytes (default 512 MiB). Bigger uploads get a 413.
+    max_upload_bytes: int = 512 * 1024 * 1024
 
     @property
     def database_url(self) -> str:

@@ -24,6 +24,12 @@ class InvalidFileError(DomainError):
     """Raised when an uploaded file has a wrong extension or invalid content."""
 
 
+class UploadTooLargeError(DomainError):
+    def __init__(self, max_bytes: int) -> None:
+        self.max_bytes = max_bytes
+        super().__init__(f"File is larger than the upload limit of {max_bytes} bytes")
+
+
 class AnnotationFileNotFoundError(DomainError):
     def __init__(self, annotation_id: int) -> None:
         self.annotation_id = annotation_id

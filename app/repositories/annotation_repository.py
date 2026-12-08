@@ -9,11 +9,15 @@ async def add_annotation_file(session: AsyncSession, annotation_file: Annotation
     await session.flush()
 
 
-async def list_annotation_files(session: AsyncSession, project_id: int) -> list[AnnotationFile]:
+async def list_annotation_files(
+    session: AsyncSession, project_id: int, limit: int, offset: int
+) -> list[AnnotationFile]:
     stmt = (
         select(AnnotationFile)
         .where(AnnotationFile.project_id == project_id)
         .order_by(AnnotationFile.id)
+        .limit(limit)
+        .offset(offset)
     )
     result = await session.execute(stmt)
     return list(result.scalars().all())

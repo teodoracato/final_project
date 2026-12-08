@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.parsers.common import ParseError
@@ -21,6 +22,8 @@ SIMPLIFIED_COLUMNS = [
     "ReferenceAlleleVCF",
     "AlternateAlleleVCF",
 ]
+# Both formats must have these columns for an entry to be checked.
+ENTRY_COLUMNS = ("AlleleID", "Chromosome", "Start", "Stop")
 MISSING_VALUES = {"", "na", "-"}
 
 
@@ -41,6 +44,11 @@ def has_valid_extension(filename: str) -> bool:
 
 def _detect_format(columns: list[str]) -> str:
     if columns[0] == "AlleleID" and len(columns) >= FULL_FORMAT_MIN_COLUMNS:
+        missing = [name for name in ENTRY_COLUMNS if name not in columns]
+        if missing:
+            raise ClinvarParseError(
+                "Line 1: full ClinVar header is missing required column(s): " + ", ".join(missing)
+            )
         return FULL_FORMAT
     if columns == SIMPLIFIED_COLUMNS:
         return SIMPLIFIED_FORMAT
@@ -55,35 +63,41 @@ def _is_positive_int(value: str) -> bool:
     return value.isdigit() and int(value) > 0
 
 
-def _is_valid_entry(fields: list[str], columns: list[str]) -> bool:
+def _is_valid_entry(fields: list[str], column_count: int, positions: dict[str, int]) -> bool:
     """A valid entry has every column, a numeric AlleleID and genomic coordinates."""
-    if len(fields) != len(columns):
+    if len(fields) != column_count:
         return False
-    row = dict(zip(columns, fields, strict=True))
+    allele_id = fields[positions["AlleleID"]]
+    chromosome = fields[positions["Chromosome"]]
+    start = fields[positions["Start"]]
+    stop = fields[positions["Stop"]]
     return (
-        row["AlleleID"].isdigit()
-        and row["Chromosome"].strip().lower() not in MISSING_VALUES
-        and _is_positive_int(row["Start"])
-        and _is_positive_int(row["Stop"])
-        and int(row["Start"]) <= int(row["Stop"])
+        allele_id.isdigit()
+        and chromosome.strip().lower() not in MISSING_VALUES
+        and _is_positive_int(start)
+        and _is_positive_int(stop)
+        and int(start) <= int(stop)
     )
 
 
-def parse_clinvar(text: str) -> ClinvarSummary:
-    lines = text.splitlines()
-    if not lines or not lines[0].strip():
+def parse_clinvar(lines: Iterable[str]) -> ClinvarSummary:
+    """Count the valid and invalid entries, reading one line at a time."""
+    rows = iter(lines)
+    header = next(rows, "")
+    if not header.strip():
         raise ClinvarParseError("Line 1: file is empty or has no header")
 
     # The NCBI file starts its header with "#AlleleID"; the simplified one does not.
-    columns = lines[0].lstrip("#").split("\t")
+    columns = header.lstrip("#").split("\t")
     column_format = _detect_format(columns)
+    positions = {name: columns.index(name) for name in ENTRY_COLUMNS}
 
     entry_count = 0
     invalid_count = 0
-    for line in lines[1:]:
+    for line in rows:
         if not line.strip():
             continue
-        if _is_valid_entry(line.split("\t"), columns):
+        if _is_valid_entry(line.split("\t"), len(columns), positions):
             entry_count += 1
         else:
             invalid_count += 1

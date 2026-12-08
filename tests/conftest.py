@@ -1,9 +1,10 @@
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
+from app.api.uploads import get_max_upload_bytes
 from app.db.base import Base
 from app.db.session import get_session
 from app.main import app
@@ -36,11 +38,21 @@ if (
 
 def _make_engine() -> AsyncEngine:
     if TEST_DATABASE_URL.startswith("sqlite"):
-        return create_async_engine(
+        engine = create_async_engine(
             TEST_DATABASE_URL,
             connect_args={"check_same_thread": False},
             poolclass=StaticPool,
         )
+
+        # SQLite ignores foreign keys unless every connection switches them on. Without
+        # this, ON DELETE CASCADE does nothing in the tests, unlike in PostgreSQL.
+        @event.listens_for(engine.sync_engine, "connect")
+        def _enable_foreign_keys(dbapi_connection, _record) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return engine
     return create_async_engine(TEST_DATABASE_URL)
 
 
@@ -67,6 +79,16 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 def file_storage(tmp_path: Path) -> LocalFileStorage:
     """File storage in a temporary folder that pytest deletes after the test."""
     return LocalFileStorage(tmp_path)
+
+
+@pytest.fixture
+def limit_upload_size() -> Callable[[int], None]:
+    """Lower the upload size limit for one test. The client fixture clears it afterwards."""
+
+    def set_limit(max_bytes: int) -> None:
+        app.dependency_overrides[get_max_upload_bytes] = lambda: max_bytes
+
+    return set_limit
 
 
 @pytest.fixture

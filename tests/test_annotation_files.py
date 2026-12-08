@@ -1,8 +1,9 @@
 import gzip
 
+import pytest
 from httpx import AsyncClient
 
-from app.parsers.clinvar_parser import SIMPLIFIED_COLUMNS, parse_clinvar
+from app.parsers.clinvar_parser import SIMPLIFIED_COLUMNS, ClinvarParseError, parse_clinvar
 from app.storage.file_storage import LocalFileStorage
 
 SIMPLIFIED_HEADER = "\t".join(SIMPLIFIED_COLUMNS)
@@ -33,6 +34,16 @@ FULL_FILE = "\n".join(
         "\t".join(["1", "snv", "name", "X", "5", "5"] + ["x"] * 30),
     ]
 )
+# 35 columns, so it passes the length check, but it has no Chromosome column.
+NO_CHROMOSOME_COLUMNS = ["AlleleID", "Type", "Name", "Start", "Stop"] + [
+    f"Extra{i}" for i in range(30)
+]
+NO_CHROMOSOME_FILE = "\n".join(
+    [
+        "#" + "\t".join(NO_CHROMOSOME_COLUMNS),
+        "\t".join(["1", "snv", "name", "5", "5"] + ["x"] * 30),
+    ]
+)
 
 
 async def create_project(client: AsyncClient, name: str = "Annotation project") -> int:
@@ -50,7 +61,7 @@ def stored_files(storage: LocalFileStorage) -> list[str]:
 
 
 def test_parser_counts_valid_entries_in_simplified_format():
-    summary = parse_clinvar(SIMPLIFIED_FILE)
+    summary = parse_clinvar(SIMPLIFIED_FILE.splitlines())
 
     assert summary.column_format == "simplified"
     assert summary.entry_count == 2
@@ -58,10 +69,15 @@ def test_parser_counts_valid_entries_in_simplified_format():
 
 
 def test_parser_detects_full_format():
-    summary = parse_clinvar(FULL_FILE)
+    summary = parse_clinvar(FULL_FILE.splitlines())
 
     assert summary.column_format == "full"
     assert summary.entry_count == 1
+
+
+def test_parser_rejects_full_header_without_chromosome():
+    with pytest.raises(ClinvarParseError, match="Chromosome"):
+        parse_clinvar(NO_CHROMOSOME_FILE.splitlines())
 
 
 async def test_upload_annotation(client: AsyncClient, file_storage: LocalFileStorage):
@@ -88,6 +104,18 @@ async def test_upload_gzipped_full_format(client: AsyncClient):
 
     assert response.status_code == 201
     assert response.json()["column_format"] == "full"
+
+
+async def test_upload_full_header_without_chromosome_returns_422(
+    client: AsyncClient, file_storage: LocalFileStorage
+):
+    project_id = await create_project(client)
+
+    response = await upload(client, project_id, "variant_summary.txt", NO_CHROMOSOME_FILE.encode())
+
+    assert response.status_code == 422
+    assert "Chromosome" in response.json()["detail"]
+    assert stored_files(file_storage) == []
 
 
 async def test_upload_rejects_wrong_extension(client: AsyncClient):
@@ -122,6 +150,18 @@ async def test_upload_to_unknown_project(client: AsyncClient):
     assert response.status_code == 404
 
 
+async def test_upload_over_size_limit_returns_413(
+    client: AsyncClient, file_storage: LocalFileStorage, limit_upload_size
+):
+    limit_upload_size(len(SIMPLIFIED_FILE.encode()) - 1)
+    project_id = await create_project(client)
+
+    response = await upload(client, project_id, "clinvar.tsv", SIMPLIFIED_FILE.encode())
+
+    assert response.status_code == 413
+    assert stored_files(file_storage) == []
+
+
 async def test_list_annotation_files(client: AsyncClient):
     project_id = await create_project(client)
     await upload(client, project_id, "clinvar.tsv", SIMPLIFIED_FILE.encode())
@@ -130,6 +170,16 @@ async def test_list_annotation_files(client: AsyncClient):
 
     assert response.status_code == 200
     assert [item["filename"] for item in response.json()] == ["clinvar.tsv"]
+
+
+async def test_list_annotation_files_is_paginated(client: AsyncClient):
+    project_id = await create_project(client)
+    for name in ["a.tsv", "b.tsv", "c.tsv"]:
+        await upload(client, project_id, name, SIMPLIFIED_FILE.encode())
+
+    response = await client.get(f"/projects/{project_id}/annotation/?limit=2&offset=2")
+
+    assert [item["filename"] for item in response.json()] == ["c.tsv"]
 
 
 async def test_list_annotation_files_unknown_project(client: AsyncClient):
