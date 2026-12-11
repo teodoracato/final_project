@@ -177,7 +177,7 @@ example nginx `client_max_body_size`) is the place to stop very large requests e
 - Filters: bounds are inclusive; a variant without QUAL or AF never passes a bound on it;
   a minimum above its maximum is `422`; `chrom` is exact (`chr1`, as in the file);
   `gene` and `significance` must hold on the same annotation.
-- **High-risk**: `Pathogenic`, `Likely_pathogenic` or `Pathogenic/Likely_pathogenic`
+- **High-risk**: `Pathogenic` or `Likely_pathogenic` only
   with QUAL ≥ `min_qual` and AF ≥ `min_af`.
 - **Summary**: QUAL statistics over variants that have a QUAL; AF in ten buckets of width 0.1
   (1.0 goes in the last) plus a count of variants without AF; top 10 genes and counts per

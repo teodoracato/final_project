@@ -34,9 +34,7 @@ logger = logging.getLogger(__name__)
 KEY_PAGE_SIZE = 5000  # variant keys held in memory at a time while matching
 AF_BUCKETS = 10
 TOP_GENES = 10
-HIGH_RISK_SIGNIFICANCES = frozenset(
-    {"Pathogenic", "Likely_pathogenic", "Pathogenic/Likely_pathogenic"}
-)
+HIGH_RISK_SIGNIFICANCES = frozenset({"Pathogenic", "Likely_pathogenic"})
 
 type MatchKey = tuple[str, int, str, str]
 

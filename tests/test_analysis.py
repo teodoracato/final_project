@@ -365,6 +365,30 @@ async def test_high_risk_with_lower_thresholds(client: AsyncClient):
     assert positions(response) == [100, 200]  # Benign and Uncertain are never high-risk
 
 
+async def test_high_risk_leaves_out_the_combined_pathogenic_likely_pathogenic(client: AsyncClient):
+    # Only Pathogenic and Likely_pathogenic count as high-risk; the combined value does not.
+    combined = "\n".join(
+        [
+            "\t".join(SIMPLIFIED_COLUMNS),
+            clinvar_row(1, "BRCA1", "Pathogenic/Likely pathogenic", "GRCh38", "1", 200, "C", "T"),
+        ]
+    )
+    vcf_id = await setup_vcf(client, combined)
+    assert (await client.post(f"/analysis/{vcf_id}/annotate")).status_code == 200
+
+    high_risk = await client.get(
+        f"/analysis/{vcf_id}/high-risk-variants", params={"min_qual": 0, "min_af": 0}
+    )
+    assert high_risk.status_code == 200
+    assert positions(high_risk) == []
+
+    # The variant is still annotated; the filter endpoint finds it by the stored value.
+    filtered = await client.get(
+        f"/analysis/{vcf_id}/variants", params={"significance": "Pathogenic/Likely_pathogenic"}
+    )
+    assert positions(filtered) == [200]
+
+
 async def test_high_risk_invalid_threshold(client: AsyncClient):
     vcf_id = await annotated_vcf(client)
 
