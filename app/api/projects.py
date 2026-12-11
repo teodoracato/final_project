@@ -7,6 +7,7 @@ from app.db.session import get_session
 from app.models.project import Project
 from app.schemas.project import ProjectCreate, ProjectRead
 from app.services import project_service
+from app.storage.file_storage import FileStorage, get_file_storage
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -35,5 +36,6 @@ async def add_project(
 async def delete_project(
     project_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
+    storage: Annotated[FileStorage, Depends(get_file_storage)],
 ) -> None:
-    await project_service.delete_project(session, project_id)
+    await project_service.delete_project(session, storage, project_id)
