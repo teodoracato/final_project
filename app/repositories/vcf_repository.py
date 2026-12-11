@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,25 +11,53 @@ async def add_vcf_file(
     project_id: int,
     filename: str,
     file_format: str,
-    variants: list[dict],
 ) -> VcfFile:
+    """Add the file row and flush it, so its id can be used for the variants.
+
+    variant_count starts at 0 and is set by the service once the variants are inserted.
+    """
     vcf_file = VcfFile(
         project_id=project_id,
         filename=filename,
         file_format=file_format,
-        variant_count=len(variants),
+        variant_count=0,
     )
     session.add(vcf_file)
     await session.flush()
-
-    if variants:
-        rows = [{**variant, "vcf_file_id": vcf_file.id} for variant in variants]
-        await session.execute(insert(Variant), rows)
     return vcf_file
 
 
-async def list_vcf_files(session: AsyncSession, project_id: int) -> list[VcfFile]:
-    stmt = select(VcfFile).where(VcfFile.project_id == project_id).order_by(VcfFile.id)
+async def add_variants(
+    session: AsyncSession, vcf_file_id: int, variants: Iterable[dict], batch_size: int
+) -> int:
+    """Insert variant rows in batches of batch_size. Returns the number inserted.
+
+    Accepts any iterable, so the rows can be produced lazily while the file is parsed.
+    """
+    total = 0
+    batch: list[dict] = []
+    for variant in variants:
+        batch.append({**variant, "vcf_file_id": vcf_file_id})
+        if len(batch) >= batch_size:
+            await session.execute(insert(Variant), batch)
+            total += len(batch)
+            batch = []
+    if batch:
+        await session.execute(insert(Variant), batch)
+        total += len(batch)
+    return total
+
+
+async def list_vcf_files(
+    session: AsyncSession, project_id: int, limit: int, offset: int
+) -> list[VcfFile]:
+    stmt = (
+        select(VcfFile)
+        .where(VcfFile.project_id == project_id)
+        .order_by(VcfFile.id)
+        .limit(limit)
+        .offset(offset)
+    )
     result = await session.execute(stmt)
     return list(result.scalars().all())
 

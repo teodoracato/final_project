@@ -11,7 +11,7 @@ class VariantRead(BaseModel):
     pos: int
     variant_id: str | None
     ref: str
-    alt: str
+    alt: str | None
     qual: float | None
     filter: str | None
     af: float | None

@@ -9,12 +9,18 @@ async def add_annotation_file(session: AsyncSession, annotation_file: Annotation
     await session.flush()
 
 
-async def list_annotation_files(session: AsyncSession, project_id: int) -> list[AnnotationFile]:
+async def list_annotation_files(
+    session: AsyncSession, project_id: int, limit: int | None = None, offset: int = 0
+) -> list[AnnotationFile]:
+    """A page of the project's annotation files. Without a limit, every file is returned."""
     stmt = (
         select(AnnotationFile)
         .where(AnnotationFile.project_id == project_id)
         .order_by(AnnotationFile.id)
+        .offset(offset)
     )
+    if limit is not None:
+        stmt = stmt.limit(limit)
     result = await session.execute(stmt)
     return list(result.scalars().all())
 

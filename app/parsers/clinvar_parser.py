@@ -1,5 +1,5 @@
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -24,6 +24,8 @@ SIMPLIFIED_COLUMNS = [
     "ReferenceAlleleVCF",
     "AlternateAlleleVCF",
 ]
+# Both formats must have these columns for an entry to be checked.
+ENTRY_COLUMNS = ("AlleleID", "Chromosome", "Start", "Stop")
 MISSING_VALUES = {"", "na", "-"}
 
 # The simplified format keeps the VCF position in Start. In the full NCBI format, Start is the
@@ -75,14 +77,15 @@ def normalize_significance(value: str) -> str | None:
     return None if known is None else "_".join(known.split())
 
 
-def parse_clinvar(text: str) -> ClinvarSummary:
-    """Detect the format and count valid and invalid rows (used on upload)."""
-    lines, columns, column_format = _read_header(text)
+def parse_clinvar(lines: Iterable[str]) -> ClinvarSummary:
+    """Detect the format and count valid and invalid rows, one line at a time (used on upload)."""
+    column_format, columns, rows = _read_header(lines)
+    positions = _positions(columns)
 
     entry_count = 0
     invalid_count = 0
-    for fields in _data_rows(lines):
-        if _is_valid_entry(fields, columns):
+    for fields in _data_rows(rows):
+        if _is_valid_entry(fields, len(columns), positions):
             entry_count += 1
         else:
             invalid_count += 1
@@ -96,13 +99,14 @@ def iter_clinvar_entries(text: str, assembly: Assembly) -> Iterator[ClinvarEntry
     Rows of the other assembly, or without a usable position or alleles, are skipped.
     A full-format file without the PositionVCF / allele columns yields nothing.
     """
-    lines, columns, column_format = _read_header(text)
+    column_format, columns, rows = _read_header(text.splitlines())
     position_column = POSITION_COLUMN[column_format]
     if not {position_column, REF_COLUMN, ALT_COLUMN} <= set(columns):
         return
 
-    for fields in _data_rows(lines):
-        if not _is_valid_entry(fields, columns):
+    positions = _positions(columns)
+    for fields in _data_rows(rows):
+        if not _is_valid_entry(fields, len(columns), positions):
             continue
         row = dict(zip(columns, fields, strict=True))
         entry = _to_entry(row, position_column, assembly)
@@ -113,24 +117,36 @@ def iter_clinvar_entries(text: str, assembly: Assembly) -> Iterator[ClinvarEntry
 # --- helpers shared by parse_clinvar and iter_clinvar_entries -------------------------------
 
 
-def _read_header(text: str) -> tuple[list[str], list[str], str]:
-    lines = text.splitlines()
-    if not lines or not lines[0].strip():
+def _read_header(lines: Iterable[str]) -> tuple[str, list[str], Iterator[str]]:
+    """Return the format, the column names and the lines that follow the header."""
+    rows = iter(lines)
+    header = next(rows, "")
+    if not header.strip():
         raise ClinvarParseError("Line 1: file is empty or has no header")
     # The NCBI file starts its header with "#AlleleID"; the simplified one does not.
-    columns = lines[0].lstrip("#").split("\t")
-    return lines, columns, _detect_format(columns)
+    columns = header.lstrip("#").split("\t")
+    return _detect_format(columns), columns, rows
 
 
-def _data_rows(lines: list[str]) -> Iterator[list[str]]:
+def _data_rows(lines: Iterable[str]) -> Iterator[list[str]]:
     """The fields of every non-blank line after the header."""
-    for line in lines[1:]:
+    for line in lines:
         if line.strip():
             yield line.split("\t")
 
 
+def _positions(columns: list[str]) -> dict[str, int]:
+    """Column index of each entry column, looked up once per file instead of once per row."""
+    return {name: columns.index(name) for name in ENTRY_COLUMNS}
+
+
 def _detect_format(columns: list[str]) -> str:
     if columns[0] == "AlleleID" and len(columns) >= FULL_FORMAT_MIN_COLUMNS:
+        missing = [name for name in ENTRY_COLUMNS if name not in columns]
+        if missing:
+            raise ClinvarParseError(
+                "Line 1: full ClinVar header is missing required column(s): " + ", ".join(missing)
+            )
         return FULL_FORMAT
     if columns == SIMPLIFIED_COLUMNS:
         return SIMPLIFIED_FORMAT
@@ -150,17 +166,20 @@ def _is_positive_int(value: str) -> bool:
     return value.isdigit() and int(value) > 0
 
 
-def _is_valid_entry(fields: list[str], columns: list[str]) -> bool:
+def _is_valid_entry(fields: list[str], column_count: int, positions: dict[str, int]) -> bool:
     """A valid entry has every column, a numeric AlleleID and genomic coordinates."""
-    if len(fields) != len(columns):
+    if len(fields) != column_count:
         return False
-    row = dict(zip(columns, fields, strict=True))
+    allele_id = fields[positions["AlleleID"]]
+    chromosome = fields[positions["Chromosome"]]
+    start = fields[positions["Start"]]
+    stop = fields[positions["Stop"]]
     return (
-        row["AlleleID"].isdigit()
-        and row["Chromosome"].strip().lower() not in MISSING_VALUES
-        and _is_positive_int(row["Start"])
-        and _is_positive_int(row["Stop"])
-        and int(row["Start"]) <= int(row["Stop"])
+        allele_id.isdigit()
+        and chromosome.strip().lower() not in MISSING_VALUES
+        and _is_positive_int(start)
+        and _is_positive_int(stop)
+        and int(start) <= int(stop)
     )
 
 

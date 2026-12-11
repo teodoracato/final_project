@@ -36,7 +36,8 @@ class Variant(Base):
     pos: Mapped[int]
     variant_id: Mapped[str | None] = mapped_column(String(255))
     ref: Mapped[str] = mapped_column(String)
-    alt: Mapped[str] = mapped_column(String)
+    # NULL when the VCF ALT column is "." (no alternate allele), like the other "." columns.
+    alt: Mapped[str | None] = mapped_column(String)
     qual: Mapped[float | None]
     filter: Mapped[str | None] = mapped_column(String(255))
     af: Mapped[float | None]

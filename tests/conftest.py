@@ -1,5 +1,5 @@
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import pytest
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
+from app.api.uploads import get_max_upload_bytes
 from app.db.base import Base
 from app.db.session import get_session
 from app.main import app
@@ -78,6 +79,16 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 def file_storage(tmp_path: Path) -> LocalFileStorage:
     """File storage in a temporary folder that pytest deletes after the test."""
     return LocalFileStorage(tmp_path)
+
+
+@pytest.fixture
+def limit_upload_size() -> Callable[[int], None]:
+    """Lower the upload size limit for one test. The client fixture clears it afterwards."""
+
+    def set_limit(max_bytes: int) -> None:
+        app.dependency_overrides[get_max_upload_bytes] = lambda: max_bytes
+
+    return set_limit
 
 
 @pytest.fixture

@@ -72,10 +72,18 @@ async def delete_annotations(session: AsyncSession, vcf_file_id: int) -> int:
 async def variant_keys(
     session: AsyncSession, vcf_file_id: int, after_id: int, limit: int
 ) -> list[VariantKey]:
-    """Next page of variant keys, ordered by id (keyset pagination: "id > last id seen")."""
+    """Next page of variant keys, ordered by id (keyset pagination: "id > last id seen").
+
+    Reference-only variants (ALT is NULL) are left out: a ClinVar row always has an ALT allele,
+    so they can never match.
+    """
     stmt = (
         select(Variant.id, Variant.chrom, Variant.pos, Variant.ref, Variant.alt)
-        .where(Variant.vcf_file_id == vcf_file_id, Variant.id > after_id)
+        .where(
+            Variant.vcf_file_id == vcf_file_id,
+            Variant.id > after_id,
+            Variant.alt.is_not(None),
+        )
         .order_by(Variant.id)
         .limit(limit)
     )
