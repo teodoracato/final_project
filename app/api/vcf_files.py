@@ -9,6 +9,7 @@ from app.db.session import get_session
 from app.models.vcf import VcfFile
 from app.schemas.vcf import VariantRead, VcfFileDetail, VcfFileRead
 from app.services import vcf_service
+from app.storage.file_storage import FileStorage, get_file_storage
 
 router = APIRouter(prefix="/projects/{project_id}/vcf", tags=["vcf"])
 
@@ -18,6 +19,7 @@ async def upload_vcf(
     project_id: int,
     file: UploadFile,
     session: Annotated[AsyncSession, Depends(get_session)],
+    storage: Annotated[FileStorage, Depends(get_file_storage)],
     max_bytes: Annotated[int, Depends(get_max_upload_bytes)],
 ) -> VcfFile:
     """Upload a .vcf or .vcf.gz file and store its variants.
@@ -25,10 +27,14 @@ async def upload_vcf(
     The same file can be uploaded more than once. Each upload becomes a separate VCF file
     record with its own copy of the variants, and no duplicate check is made.
 
+    The original file is also kept in file storage (a local folder or S3).
+
     Returns 413 when the file is larger than the upload limit (`MAX_UPLOAD_BYTES`).
     """
     async with spooled_upload(file, max_bytes) as source:
-        return await vcf_service.upload_vcf(session, project_id, file.filename or "", source)
+        return await vcf_service.upload_vcf(
+            session, storage, project_id, file.filename or "", source
+        )
 
 
 @router.get("/", response_model=list[VcfFileRead])
@@ -63,5 +69,6 @@ async def delete_vcf_file(
     project_id: int,
     vcf_id: int,
     session: Annotated[AsyncSession, Depends(get_session)],
+    storage: Annotated[FileStorage, Depends(get_file_storage)],
 ) -> None:
-    await vcf_service.delete_vcf_file(session, project_id, vcf_id)
+    await vcf_service.delete_vcf_file(session, storage, project_id, vcf_id)

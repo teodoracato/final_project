@@ -29,6 +29,7 @@ services:
         condition: service_healthy
     volumes:
       - uploads_data:/app/uploads
+      - ${HOME}/.aws:/root/.aws:ro
 
 volumes:
   postgres_data:
