@@ -6,7 +6,7 @@ A web API for managing bioinformatics projects, VCF files, genetic variants
 and their annotations. Built as the final project of the EPAM Scientific
 Informatics course.
 
-> **Current stage (Task 1):** project setup, CI pipeline and project endpoints.
+> **Current stage (Task 2):** VCF file upload with variant parsing, and ClinVar annotation file upload.
 
 ## Tech stack
 
@@ -26,9 +26,11 @@ app/
 ├── core/          # settings, logging setup, domain exceptions
 ├── db/            # database engine, session and base model
 ├── models/        # SQLAlchemy models (database tables)
+├── parsers/       # VCF and ClinVar parsers (no database or file access)
 ├── repositories/  # database queries
 ├── schemas/       # Pydantic schemas (request/response validation)
 ├── services/      # business logic
+├── storage/       # where uploaded files are kept (local disk)
 └── main.py        # FastAPI application entry point
 migrations/        # Alembic migrations
 tests/             # API, service and logging tests
@@ -64,6 +66,9 @@ cp .env.example .env
 | `POSTGRES_DB`       | yes      | database name                                 |
 | `LOG_LEVEL`         | no       | log level, default `INFO`                     |
 | `SQL_ECHO`          | no       | log every SQL statement, default `false`      |
+| `UPLOAD_DIR`        | no       | folder for uploaded annotation files, default `uploads` |
+| `MAX_UPLOAD_BYTES`  | no       | largest accepted upload in bytes, default `536870912` (512 MiB); bigger files get `413` |
+| `VARIANT_BATCH_SIZE` | no      | variant rows per INSERT when a VCF file is stored, default `1000` |
 
 ### 3. Run with Docker (recommended)
 
@@ -95,14 +100,72 @@ poetry run uvicorn app.main:app --reload
 
 ## API endpoints
 
-| Method   | Endpoint                   | Description                                             |
-|----------|----------------------------|---------------------------------------------------------|
-| `GET`    | `/`                        | Health check                                            |
-| `POST`   | `/projects/`               | Create a project (`201`; `409` if the name is taken)    |
-| `GET`    | `/projects/`               | List projects, with `limit` (1–100, default 20) and `offset` |
-| `DELETE` | `/projects/{project_id}/`  | Delete a project (`204`; `404` if it does not exist)    |
+| Method   | Endpoint                                              | Description                                                   |
+|----------|-------------------------------------------------------|---------------------------------------------------------------|
+| `GET`    | `/`                                                   | Health check                                                  |
+| `POST`   | `/projects/`                                          | Create a project (`201`; `409` if the name is taken)          |
+| `GET`    | `/projects/`                                          | List projects, with `limit` (1–100, default 20) and `offset`  |
+| `DELETE` | `/projects/{project_id}/`                             | Delete a project with all its files (`204`; `404`)            |
+| `POST`   | `/projects/{project_id}/vcf/`                         | Upload a VCF file (`201`; `404`; `413` if too large; `422` if the file is invalid) |
+| `GET`    | `/projects/{project_id}/vcf/`                         | List the VCF files of a project, with `limit` (1–1000, default 100) and `offset` (`200`; `404`) |
+| `GET`    | `/projects/{project_id}/vcf/{vcf_id}`                 | VCF file metadata and its variants, with `limit` (1–1000, default 100) and `offset` (`200`; `404`) |
+| `DELETE` | `/projects/{project_id}/vcf/{vcf_id}`                 | Delete a VCF file and its variants (`204`; `404`)             |
+| `POST`   | `/projects/{project_id}/annotation/`                  | Upload a ClinVar annotation file (`201`; `404`; `413` if too large; `422`) |
+| `GET`    | `/projects/{project_id}/annotation/`                  | List the annotation files of a project, with `limit` (1–1000, default 100) and `offset` (`200`; `404`) |
+| `DELETE` | `/projects/{project_id}/annotation/{annotation_id}`   | Delete an annotation file (`204`; `404`)                      |
 
-Project names must be 1–255 characters after surrounding whitespace is removed.
+## File uploads
+
+### VCF files
+
+- Accepted extensions: `.vcf` and `.vcf.gz` (gzip and bgzip).
+- The file needs a `##fileformat=VCF...` line and a `#CHROM` header with the eight
+  standard columns. An invalid file is rejected with `422` and the line number of the problem.
+- Every variant is stored in the `variants` table. A multi-allelic line (for example
+  `ALT=T,A`) becomes one row per ALT allele, each with its own allele frequency.
+- `AF` is read from the INFO column. It must have one value per ALT allele, otherwise the
+  file is rejected. If a line has no `AF`, the variant is stored with an empty `af`.
+- A `.` value means "no value". In the `variants` table, `ALT .` is stored as `NULL`, the same
+  as `.` in `ID`, `QUAL` and `FILTER`. Variants with `ALT .` (reference only) are kept.
+- Repeated variants are kept, and so is a repeated upload. Uploading the same file twice
+  creates two VCF file records, each with its own variants. No duplicate check is made.
+- The file is read line by line and its variants are written in batches of 1000 rows, so a
+  large file is never loaded into memory at once. A file that is invalid part-way through is
+  rejected as a whole, and nothing from it is saved.
+- The raw VCF file is not stored: its content lives in the database.
+
+### Upload size limit
+
+Every upload is limited to `MAX_UPLOAD_BYTES` (default 512 MiB). The limit is checked while the
+file is read, so a larger file gets `413` and nothing is stored. The request body is still
+received by the server before the check runs, so a reverse proxy in front of the app (for
+example nginx `client_max_body_size`) is the place to stop very large requests early.
+
+### ClinVar annotation files
+
+- Accepted extensions: `.txt` and `.tsv`, optionally `.gz`.
+- Two formats are recognised from the header line:
+  - **full** NCBI `variant_summary` format: `AlleleID` (or `#AlleleID`) first, at least 32 columns;
+  - **simplified** 12-column format: `AlleleID, Type, Name, GeneSymbol, ClinicalSignificance,
+    ReviewStatus, Assembly, Chromosome, Start, Stop, ReferenceAlleleVCF, AlternateAlleleVCF`.
+- A row is a **valid entry** when it has every column, a numeric `AlleleID`, a chromosome and
+  positive `Start` ≤ `Stop`. Rows without coordinates are counted as invalid. Both counts are
+  returned (`entry_count`, `invalid_count`).
+- The file itself is saved on the local disk under a name generated by the server
+  (never the uploaded file name), and its metadata in the database. In Docker the files
+  live in the `uploads_data` volume.
+- A full-format file whose header lacks `Chromosome`, `Start` or `Stop` is rejected with `422`.
+- Uploading the same file twice stores two annotation files. No duplicate check is made.
+- Deleting an annotation file, or its whole project, also removes the stored file.
+
+### Example
+
+```bash
+curl -X POST http://localhost:8000/projects/ -H "Content-Type: application/json" -d '{"name": "Demo"}'
+curl -X POST http://localhost:8000/projects/1/vcf/ -F "file=@calls.vcf.gz"
+curl "http://localhost:8000/projects/1/vcf/1?limit=10"
+curl -X POST http://localhost:8000/projects/1/annotation/ -F "file=@clinvar_simplified.tsv"
+```
 
 ## Development
 
@@ -146,8 +209,13 @@ poetry run alembic upgrade head
 
 Logs go to stdout. Each request is logged with its method, path, status and
 duration (`app.access`). Creating, deleting and rejected requests are logged
-by the service layer (`app.services.project_service`). Set `LOG_LEVEL` to change
-the verbosity.
+by the service layer (`app.services.project_service`). Upload summaries include the file
+name and the time taken. Set `LOG_LEVEL` to change the verbosity.
+
+Every response has an `X-Request-ID` header, and every log line carries the same ID in
+brackets. Send your own `X-Request-ID` (letters, digits, `.`, `_` and `-`, up to 64 characters)
+to trace a request, or let the server generate one. Other values are replaced. If a request
+fails with `500`, the response carries its request ID, so you can find the traceback in the log.
 
 ### Linting and formatting
 

@@ -7,6 +7,7 @@ from app.core.exceptions import ProjectNameTakenError, ProjectNotFoundError
 from app.repositories import project_repository
 from app.schemas.project import ProjectCreate
 from app.services import project_service
+from app.storage.file_storage import LocalFileStorage
 
 
 async def test_create_project_returns_saved_project(session: AsyncSession):
@@ -53,17 +54,19 @@ async def test_list_projects_applies_limit_and_offset(session: AsyncSession):
     assert [p.name for p in projects] == ["B", "C"]
 
 
-async def test_delete_project_removes_row(session: AsyncSession):
+async def test_delete_project_removes_row(session: AsyncSession, file_storage: LocalFileStorage):
     project = await project_service.create_project(session, ProjectCreate(name="Alpha"))
 
-    await project_service.delete_project(session, project.id)
+    await project_service.delete_project(session, file_storage, project.id)
 
     assert await project_service.list_projects(session, limit=20, offset=0) == []
 
 
-async def test_delete_missing_project_raises_not_found(session: AsyncSession):
+async def test_delete_missing_project_raises_not_found(
+    session: AsyncSession, file_storage: LocalFileStorage
+):
     with pytest.raises(ProjectNotFoundError) as exc_info:
-        await project_service.delete_project(session, 999)
+        await project_service.delete_project(session, file_storage, 999)
     assert exc_info.value.project_id == 999
 
 
@@ -88,10 +91,12 @@ async def test_duplicate_is_logged_as_warning(
     assert any("duplicate project name" in r.getMessage() for r in warnings)
 
 
-async def test_deleting_project_is_logged(session: AsyncSession, caplog: pytest.LogCaptureFixture):
+async def test_deleting_project_is_logged(
+    session: AsyncSession, file_storage: LocalFileStorage, caplog: pytest.LogCaptureFixture
+):
     caplog.set_level(logging.INFO, logger="app")
     project = await project_service.create_project(session, ProjectCreate(name="Alpha"))
 
-    await project_service.delete_project(session, project.id)
+    await project_service.delete_project(session, file_storage, project.id)
 
     assert any("Deleted project" in r.getMessage() for r in caplog.records)
