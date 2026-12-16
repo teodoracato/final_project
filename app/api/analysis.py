@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.pagination import Limit, Offset
 from app.db.session import get_session
 from app.parsers.clinvar_parser import Assembly
 from app.schemas.analysis import (
@@ -18,11 +19,8 @@ from app.storage.file_storage import FileStorage, get_file_storage
 router = APIRouter(prefix="/analysis/{vcf_id}", tags=["analysis"])
 
 DEFAULT_ANALYSIS_PAGE_SIZE = 50
-MAX_ANALYSIS_PAGE_SIZE = 1000
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-Limit = Annotated[int, Query(ge=1, le=MAX_ANALYSIS_PAGE_SIZE)]
-Offset = Annotated[int, Query(ge=0)]
 
 
 @router.post("/annotate", response_model=AnnotationRunRead)

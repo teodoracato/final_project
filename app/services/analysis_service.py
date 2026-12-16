@@ -1,13 +1,13 @@
 import asyncio
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import VcfFileNotFoundError
-from app.models.annotation import Annotation
+from app.models.annotation import Annotation, AnnotationFile
 from app.models.vcf import Variant, VcfFile
 from app.parsers.clinvar_parser import Assembly, ClinvarEntry, iter_clinvar_entries
 from app.parsers.common import decode_content
@@ -104,6 +104,52 @@ async def _require_vcf(session: AsyncSession, vcf_id: int) -> VcfFile:
     return vcf_file
 
 
+async def _load_clinvar(
+    storage: FileStorage, annotation_files: Sequence[AnnotationFile], assembly: Assembly
+) -> tuple[Lookup, int]:
+    """Read every annotation file into one lookup. Returns the lookup and the entry count.
+
+    Reads files only, never the database, so a missing or broken file cannot touch the
+    annotations that are already stored.
+    """
+    lookup: Lookup = {}
+    entries = 0
+    for annotation_file in annotation_files:
+        added = await asyncio.to_thread(
+            _load_entries,
+            storage,
+            annotation_file.storage_key,
+            annotation_file.id,
+            assembly,
+            lookup,
+        )
+        if added == 0:
+            logger.warning(
+                "Annotation file id=%d has no entries for assembly %s", annotation_file.id, assembly
+            )
+        entries += added
+    return lookup, entries
+
+
+async def _store_matches(
+    session: AsyncSession, vcf_id: int, lookup: Lookup
+) -> tuple[int, int, int]:
+    """Replace the annotations of a VCF file with the matches in the lookup, page by page.
+
+    Returns (deleted, stored, annotated variants). Does not commit: the caller does.
+    """
+    await analysis_repository.lock_vcf_file(session, vcf_id)
+    replaced = await analysis_repository.delete_annotations(session, vcf_id)
+    annotations = annotated = after_id = 0
+    while keys := await analysis_repository.variant_keys(session, vcf_id, after_id, KEY_PAGE_SIZE):
+        rows = match_variants(keys, lookup)
+        await analysis_repository.add_annotations(session, rows)
+        annotations += len(rows)
+        annotated += len({row.variant_id for row in rows})
+        after_id = keys[-1].id
+    return replaced, annotations, annotated
+
+
 async def annotate(
     session: AsyncSession, storage: FileStorage, vcf_id: int, assembly: Assembly
 ) -> AnnotationRunRead:
@@ -124,35 +170,8 @@ async def annotate(
             vcf_file.project_id,
         )
 
-    # 1. Load the ClinVar side into a dict BEFORE touching the database, so a missing or broken
-    #    file never deletes the previous annotations.
-    lookup: Lookup = {}
-    entries = 0
-    for annotation_file in annotation_files:
-        added = await asyncio.to_thread(
-            _load_entries,
-            storage,
-            annotation_file.storage_key,
-            annotation_file.id,
-            assembly,
-            lookup,
-        )
-        if added == 0:
-            logger.warning(
-                "Annotation file id=%d has no entries for assembly %s", annotation_file.id, assembly
-            )
-        entries += added
-
-    # 2. Replace the old annotations: lock, delete, then insert page by page.
-    await analysis_repository.lock_vcf_file(session, vcf_id)
-    replaced = await analysis_repository.delete_annotations(session, vcf_id)
-    annotations = annotated = after_id = 0
-    while keys := await analysis_repository.variant_keys(session, vcf_id, after_id, KEY_PAGE_SIZE):
-        rows = match_variants(keys, lookup)
-        await analysis_repository.add_annotations(session, rows)
-        annotations += len(rows)
-        annotated += len({row.variant_id for row in rows})
-        after_id = keys[-1].id
+    lookup, entries = await _load_clinvar(storage, annotation_files, assembly)
+    replaced, annotations, annotated = await _store_matches(session, vcf_id, lookup)
     await session.commit()
 
     logger.info(

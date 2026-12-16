@@ -46,8 +46,11 @@ CLINVAR = "\n".join(
 )
 
 
-async def setup_vcf(client: AsyncClient, *annotation_files: str) -> int:
-    """Create a project with the annotation files and the VCF above. Returns the VCF id."""
+async def setup_vcf(client: AsyncClient, *annotation_files: str, vcf: str = VCF) -> int:
+    """Create a project with the annotation files and a VCF file (the one above by default).
+
+    Returns the VCF id.
+    """
     response = await client.post("/projects/", json={"name": "Analysis project"})
     project_id = response.json()["id"]
     for index, content in enumerate(annotation_files):
@@ -55,7 +58,7 @@ async def setup_vcf(client: AsyncClient, *annotation_files: str) -> int:
         response = await client.post(f"/projects/{project_id}/annotation/", files=files)
         assert response.status_code == 201
     response = await client.post(
-        f"/projects/{project_id}/vcf/", files={"file": ("calls.vcf", VCF.encode())}
+        f"/projects/{project_id}/vcf/", files={"file": ("calls.vcf", vcf.encode())}
     )
     assert response.status_code == 201
     return response.json()["id"]
@@ -223,6 +226,25 @@ async def test_annotate_unknown_assembly(client: AsyncClient):
     assert response.status_code == 422
 
 
+async def test_missing_gene_and_significance_are_stored_as_null(
+    client: AsyncClient, session: AsyncSession
+):
+    # ClinVar writes "-" for a missing gene and "na" for a missing significance.
+    text = "\n".join(
+        [
+            "\t".join(SIMPLIFIED_COLUMNS),
+            clinvar_row(1, "-", "na", "GRCh38", "1", 100, "A", "G"),
+        ]
+    )
+    vcf_id = await setup_vcf(client, text)
+
+    response = await client.post(f"/analysis/{vcf_id}/annotate")
+
+    assert response.json()["annotations"] == 1  # the variant is matched, with empty values
+    stored = await session.execute(select(Annotation.gene, Annotation.clinical_significance))
+    assert stored.one() == (None, None)
+
+
 # --- GET /analysis/{vcf_id}/variants --------------------------------------------------------
 
 
@@ -283,6 +305,29 @@ async def test_invalid_variant_filters(client: AsyncClient, params):
     response = await client.get(f"/analysis/{vcf_id}/variants", params=params)
 
     assert response.status_code == 422
+
+
+async def test_null_quality_matches_neither_quality_bound(client: AsyncClient):
+    # A "." QUAL is stored as NULL. A NULL never satisfies a comparison, so the variant
+    # is left out by a minimum and by a maximum alike, but it is still listed without filters.
+    vcf = "\n".join(
+        [
+            "##fileformat=VCFv4.2",
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO",
+            "chr1\t100\t.\tA\tG\t.\t.\t.",
+            "chr1\t200\t.\tC\tT\t60\tPASS\t.",
+        ]
+    )
+    vcf_id = await setup_vcf(client, CLINVAR, vcf=vcf)
+    assert (await client.post(f"/analysis/{vcf_id}/annotate")).status_code == 200
+
+    assert positions(await client.get(f"/analysis/{vcf_id}/variants")) == [100, 200]
+    assert positions(
+        await client.get(f"/analysis/{vcf_id}/variants", params={"min_quality": 0})
+    ) == [200]
+    assert positions(
+        await client.get(f"/analysis/{vcf_id}/variants", params={"max_quality": 1000})
+    ) == [200]
 
 
 async def test_variants_unknown_vcf_file(client: AsyncClient):
@@ -395,6 +440,12 @@ async def test_high_risk_invalid_threshold(client: AsyncClient):
     response = await client.get(f"/analysis/{vcf_id}/high-risk-variants", params={"min_af": 2})
 
     assert response.status_code == 422
+
+
+async def test_high_risk_unknown_vcf_file(client: AsyncClient):
+    response = await client.get("/analysis/999/high-risk-variants")
+
+    assert response.status_code == 404
 
 
 # --- cascades -------------------------------------------------------------------------------
