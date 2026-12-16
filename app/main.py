@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from app.api import annotation_files, projects, vcf_files
+from app.api import analysis, annotation_files, projects, vcf_files
 from app.core.config import get_settings
 from app.core.exceptions import (
     AnnotationFileNotFoundError,
@@ -42,6 +42,7 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(projects.router)
 app.include_router(vcf_files.router)
 app.include_router(annotation_files.router)
+app.include_router(analysis.router)
 
 
 @app.middleware("http")

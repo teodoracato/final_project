@@ -14,6 +14,8 @@ class FileStorage(Protocol):
 
     def save(self, key: str, source: BinaryIO) -> None: ...
 
+    def read(self, key: str) -> bytes: ...
+
     def delete(self, key: str) -> None: ...
 
 
@@ -38,6 +40,9 @@ class LocalFileStorage:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("wb") as target:
             shutil.copyfileobj(source, target)
+
+    def read(self, key: str) -> bytes:
+        return (self.base_dir / key).read_bytes()
 
     def delete(self, key: str) -> None:
         (self.base_dir / key).unlink(missing_ok=True)

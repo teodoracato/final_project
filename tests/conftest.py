@@ -44,10 +44,10 @@ def _make_engine() -> AsyncEngine:
             poolclass=StaticPool,
         )
 
-        # SQLite ignores foreign keys unless every connection switches them on. Without
-        # this, ON DELETE CASCADE does nothing in the tests, unlike in PostgreSQL.
+        # SQLite ignores foreign keys (and so ON DELETE CASCADE) unless each connection turns
+        # them on. PostgreSQL always enforces them; this makes the local tests behave the same.
         @event.listens_for(engine.sync_engine, "connect")
-        def _enable_foreign_keys(dbapi_connection, _record) -> None:
+        def _enable_foreign_keys(dbapi_connection, _connection_record) -> None:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
