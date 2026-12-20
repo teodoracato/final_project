@@ -1,8 +1,16 @@
+# Kept out of the Docker build context: faster builds, no secrets, no local clutter.
+.git
+.github
+.venv
 __pycache__/
 *.pyc
-.env
-.env.*
-.git
-.venv
 .pytest_cache
 .ruff_cache
+.coverage
+htmlcov/
+.env
+.env.*
+tests/
+uploads/
+.vscode/
+.idea/
