@@ -32,7 +32,7 @@ jobs:
     needs: [lint, format]
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -64,3 +64,57 @@ jobs:
           poetry run alembic upgrade head
           poetry run alembic check
       - run: poetry run pytest -v --cov=app --cov-fail-under=80
+
+  deploy:
+    # Runs only after a merge (push) to main, and only when lint, format and test passed.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, format, test]
+    runs-on: ubuntu-latest
+    # id-token: write lets the job ask GitHub for an OIDC token, which AWS trades for
+    # temporary credentials. No AWS keys are stored in GitHub.
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: eu-central-1
+      ECR_REPOSITORY: vcf-app
+      ECS_CLUSTER: vcf-app-cluster
+      ECS_SERVICE: vcf-app-service
+      CONTAINER_NAME: vcf-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to AWS (OIDC role, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::316001642061:role/github-actions-deploy
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the Docker image
+        id: image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}
+        run: |
+          docker build --provenance=false -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          docker push --all-tags "$IMAGE"
+          echo "uri=$IMAGE:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Put the new image into the task definition
+        id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: deploy/task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ steps.image.outputs.uri }}
+
+      - name: Deploy to ECS and wait until the service is stable
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          service: ${{ env.ECS_SERVICE }}
+          wait-for-service-stability: true

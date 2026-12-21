@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -15,7 +16,11 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
     sql_echo: bool = False
+    # Where uploaded files are kept: "local" (folder upload_dir) or "s3" (bucket s3_bucket).
+    storage_backend: Literal["local", "s3"] = "local"
     upload_dir: str = "uploads"
+    s3_bucket: str | None = None
+    aws_region: str = "eu-central-1"
     # Largest accepted upload in bytes (default 512 MiB). Bigger uploads get a 413.
     max_upload_bytes: int = 512 * 1024 * 1024
     # Variant rows per INSERT statement when a VCF file is stored.

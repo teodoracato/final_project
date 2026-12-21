@@ -1,0 +1,45 @@
+{
+  "family": "vcf-app",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "256",
+  "memory": "1024",
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "executionRoleArn": "arn:aws:iam::316001642061:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::316001642061:role/vcf-app-task-role",
+  "containerDefinitions": [
+    {
+      "name": "vcf-app",
+      "image": "316001642061.dkr.ecr.eu-central-1.amazonaws.com/vcf-app:latest",
+      "essential": true,
+      "portMappings": [{ "containerPort": 8000, "protocol": "tcp" }],
+      "environment": [
+        { "name": "POSTGRES_HOST", "value": "vcf-app-db.c3iyiga0wok3.eu-central-1.rds.amazonaws.com" },
+        { "name": "POSTGRES_PORT", "value": "5432" },
+        { "name": "POSTGRES_USER", "value": "vcfadmin" },
+        { "name": "POSTGRES_DB", "value": "vcfdb" },
+        { "name": "STORAGE_BACKEND", "value": "s3" },
+        { "name": "S3_BUCKET", "value": "vcf-app-teodora" },
+        { "name": "AWS_REGION", "value": "eu-central-1" },
+        { "name": "LOG_LEVEL", "value": "INFO" }
+      ],
+      "secrets": [
+        {
+          "name": "POSTGRES_PASSWORD",
+          "valueFrom": "arn:aws:ssm:eu-central-1:316001642061:parameter/vcf-app/db-password"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/vcf-app",
+          "awslogs-region": "eu-central-1",
+          "awslogs-stream-prefix": "vcf-app"
+        }
+      }
+    }
+  ]
+}

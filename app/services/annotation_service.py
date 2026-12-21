@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import uuid
@@ -61,7 +62,8 @@ async def upload_annotation(
     # Parsing read the upload to the end, so rewind it before copying it to storage.
     source.seek(0)
     try:
-        storage.save(storage_key, source)
+        # Uploading to S3 is a network call that blocks; a thread keeps the server responsive.
+        await asyncio.to_thread(storage.save, storage_key, source)
         await annotation_repository.add_annotation_file(session, annotation_file)
         await session.commit()
     except Exception:

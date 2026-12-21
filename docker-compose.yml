@@ -29,6 +29,8 @@ services:
         condition: service_healthy
     volumes:
       - uploads_data:/app/uploads
+      # Your AWS CLI credentials, read-only, so the app in the container can reach S3.
+      - ${HOME}/.aws:/home/app/.aws:ro
 
 volumes:
   postgres_data:
