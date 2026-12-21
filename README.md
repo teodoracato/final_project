@@ -13,7 +13,7 @@ Informatics course.
 ## Tech stack
 
 - **Python 3.14**, **FastAPI**
-- **PostgreSQL 17** with **SQLAlchemy** (async ORM) and **asyncpg**
+- **PostgreSQL 18** with **SQLAlchemy** (async ORM) and **asyncpg**
 - **Alembic** for database migrations
 - **Pydantic** for request/response validation
 - **Poetry** for dependency management
@@ -310,7 +310,7 @@ All resources are in `eu-central-1` (Frankfurt), in the default VPC.
 | Resource | Name | Purpose |
 |---|---|---|
 | S3 bucket | `vcf-app-teodora` | uploaded VCF and annotation files |
-| RDS for PostgreSQL 17 | `vcf-app-db` (`db.t4g.micro`, database `vcfdb`) | application database |
+| RDS for PostgreSQL 18 | `vcf-app-db` (`db.t4g.micro`, database `vcfdb`) | application database |
 | ECR repository | `vcf-app` | Docker images, scan on push, keeps the last 5 images |
 | ECS cluster / service | `vcf-app-cluster` / `vcf-app-service` | runs 1 Fargate task (0.25 vCPU, 1 GB) |
 | Application Load Balancer | `vcf-app-alb`, target group `vcf-app-tg` | public URL, health check on `GET /` |
